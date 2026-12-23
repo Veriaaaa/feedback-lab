@@ -922,9 +922,9 @@ function viewResearcher(){
     return `
       <div class="glass" style="max-width:420px;margin:0 auto">
         <h2>Researcher Access</h2>
-        <p class="small muted" style="margin-bottom:16px">Enter the access code to view all participant data.</p>
+        <p class="small muted" style="margin-bottom:16px">Administrator access is temporarily unavailable while secure Supabase authentication is being connected.</p>
         <label class="label">Access Code</label>
-        <input id="f-rcode" type="password" placeholder="RESEARCH-CODE">
+        <input id="f-rcode" type="password" placeholder="Administrator sign-in is being upgraded">
         <div id="r-err" class="alert-rose" style="display:none;margin-top:12px"></div>
         <button class="btn btn-primary" style="width:100%;margin-top:16px" onclick="researcherLogin()">Enter</button>
       </div>
@@ -945,9 +945,11 @@ function viewResearcher(){
   `;
 }
 function researcherLogin(){
-  const code = $('f-rcode').value.trim();
-  if(code === 'RESEARCH-CODE'){ state.researcherAuthed = true; render(); }
-  else { const e=$('r-err'); e.textContent='Invalid code. Try: RESEARCH-CODE'; e.style.display='block'; }
+  const e=$('r-err');
+  if(e){
+    e.textContent='Secure administrator sign-in is being configured. The legacy shared access code has been disabled.';
+    e.style.display='block';
+  }
 }
 function loadResearcherData(){
   const content = $('researcher-content'); if(!content) return;
