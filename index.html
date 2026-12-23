@@ -968,7 +968,7 @@ function viewResearcher(){
       <button class="btn ${state.adminTab==='overview'?'btn-primary':'btn-ghost'}" onclick="setAdminTab('overview')">Overview</button>
       <button class="btn ${state.adminTab==='responses'?'btn-primary':'btn-ghost'}" onclick="setAdminTab('responses')">Responses & Decisions</button>
       <button class="btn ${state.adminTab==='ai'?'btn-primary':'btn-ghost'}" onclick="setAdminTab('ai')">AI Interactions</button>
-      <button class="btn ${state.adminTab==='users'?'btn-primary':'btn-ghost'}" onclick="setAdminTab('users')">استادان و کاربران</button>
+      <button class="btn ${state.adminTab==='users'?'btn-primary':'btn-ghost'}" onclick="setAdminTab('users')">Teachers & Users</button>
     </div><div class="glass" id="researcher-content"><h3>Loading…</h3></div>`;
 }
 async function sendAdminPasswordReset(){
@@ -985,11 +985,19 @@ async function researcherLogin(){
   const btn=document.querySelector('#app button.btn-primary');if(btn){btn.disabled=true;btn.textContent='Signing in…';}
   const {data,error}=await sb.auth.signInWithPassword({email,password});
   if(error){if(e){e.textContent=error.message;e.style.display='block';}if(btn){btn.disabled=false;btn.textContent='Sign in';}return;}
-  const {data:roleData,error:roleError}=await sb.from('feedback_user_roles').select('role,active').eq('user_id',data.user.id).maybeSingle();
-  if(roleError||!roleData||!roleData.active||!['super_admin','admin'].includes(roleData.role)){
-    await sb.auth.signOut();if(e){e.textContent='This account has no active administrator permission.';e.style.display='block';}if(btn){btn.disabled=false;btn.textContent='Sign in';}return;
+  let access;
+  try { access=await callAdminApi({action:'list_dashboard_data'}); }
+  catch(checkError) {
+    await sb.auth.signOut();
+    if(e){e.textContent='Administrator access check failed: '+checkError.message;e.style.display='block';}
+    if(btn){btn.disabled=false;btn.textContent='Sign in';}
+    return;
   }
-  state.researcherAuthed=true;state.adminRole=roleData.role;state.adminTab='overview';render();
+  const role=access?.role;
+  if(!['super_admin','admin'].includes(role)){
+    await sb.auth.signOut();if(e){e.textContent='This account does not have active administrator access.';e.style.display='block';}if(btn){btn.disabled=false;btn.textContent='Sign in';}return;
+  }
+  state.researcherAuthed=true;state.adminRole=role;state.adminTab='overview';render();
 }
 async function teacherLogin(){
   const e=$('t-err'),code=$('f-tcode')?.value?.trim().toUpperCase(),password=$('f-tpassword')?.value;
@@ -1002,9 +1010,9 @@ async function teacherLogin(){
     const {data,error}=await sb.auth.signInWithPassword({email:resolved.email,password});
     if(error||!data.user)throw new Error(error?.message||'Sign-in failed.');
     const {data:roleData,error:roleError}=await sb.from('feedback_user_roles').select('role,active').eq('user_id',data.user.id).maybeSingle();
-    if(roleError||!roleData||roleData.role!=='teacher'||!roleData.active){await sb.auth.signOut();throw new Error('This account is not an active استاد account.');}
+    if(roleError||!roleData||roleData.role!=='teacher'||!roleData.active){await sb.auth.signOut();throw new Error('This account is not an active teacher account.');}
     state.researcherAuthed=true;state.adminRole='teacher';state.adminTab='overview';render();
-  }catch(err){if(e){e.textContent=err.message;e.style.display='block';}if(btn){btn.disabled=false;btn.textContent='Sign in as استاد';}}
+  }catch(err){if(e){e.textContent=err.message;e.style.display='block';}if(btn){btn.disabled=false;btn.textContent='Sign in as Teacher';}}
 }
 async function researcherLogout(){if(state.refreshTimer){clearInterval(state.refreshTimer);state.refreshTimer=null;}if(state.realtimeChannel&&sb){await sb.removeChannel(state.realtimeChannel);state.realtimeChannel=null;}if(sb)await sb.auth.signOut();state.researcherAuthed=false;state.adminRole=null;state.allResponses=[];state.allParticipants=[];state.allAIInteractions=[];state.adminUsers=[];render();}
 async function loadResearcherData(){
@@ -1044,9 +1052,9 @@ function renderResearcherAggregated(){
   }
   if(state.adminTab==='users'&&state.adminRole!=='teacher'){
     content.innerHTML='<h3>Users and teachers ('+(state.adminUsers||[]).length+')</h3>'+
-      '<div class="stage-card" style="margin:12px 0"><h4>ایجاد حساب استاد / مدیر</h4><div class="grid grid2"><div><label class="label">Full name</label><input id="new-user-name" placeholder="Teacher name"></div><div><label class="label">Email</label><input id="new-user-email" type="email" placeholder="teacher@example.com"></div><div><label class="label">Initial password (min 10 chars)</label><input id="new-user-password" type="password" placeholder="Temporary password"></div><div><label class="label">Role</label><select id="new-user-role"><option value="teacher">استاد</option>'+(state.adminRole==='super_admin'?'<option value="admin">Administrator</option>':'')+'</select></div></div><button class="btn btn-primary" style="margin-top:12px" onclick="createAdminUser()">Create account</button><p class="tiny muted" style="margin-top:8px">A unique teacher code is generated. Give the teacher their email, initial password and code securely.</p><div id="user-action-status" class="small" style="margin-top:8px"></div></div>'+
+      '<div class="stage-card" style="margin:12px 0"><h4>Create Teacher / Admin Account</h4><div class="grid grid2"><div><label class="label">Full name</label><input id="new-user-name" placeholder="Teacher name"></div><div><label class="label">Email</label><input id="new-user-email" type="email" placeholder="teacher@example.com"></div><div><label class="label">Initial password (min 10 chars)</label><input id="new-user-password" type="password" placeholder="Temporary password"></div><div><label class="label">Role</label><select id="new-user-role"><option value="teacher">Teacher</option>'+(state.adminRole==='super_admin'?'<option value="admin">Administrator</option>':'')+'</select></div></div><button class="btn btn-primary" style="margin-top:12px" onclick="createAdminUser()">Create account</button><p class="tiny muted" style="margin-top:8px">A unique teacher code is generated. Give the teacher their email, initial password and code securely.</p><div id="user-action-status" class="small" style="margin-top:8px"></div></div>'+
       '<div style="overflow:auto"><table><thead><tr><th>Name</th><th>Email</th><th>Teacher code</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody>'+
-      (state.adminUsers||[]).map(u=>'<tr><td>'+esc(u.display_name||'—')+'</td><td>'+esc(u.email)+'</td><td>'+esc(u.teacher_code||'—')+'</td><td>'+(u.role==='teacher'?'استاد':u.role==='admin'?'مدیر':u.role)+'</td><td>'+(u.active?'<span class="badge">Active</span>':'<span class="muted">Inactive</span>')+'</td><td><button class="btn btn-ghost" onclick="toggleAdminUser(&quot;'+u.id+'&quot;,'+(!u.active)+')">'+(u.active?'Deactivate':'Activate')+'</button> '+(state.adminRole==='super_admin'&&u.role!=='super_admin'?'<button class="btn btn-ghost" onclick="changeAdminUserRole(&quot;'+u.id+'&quot;,&quot;'+(u.role==='admin'?'teacher':'admin')+'&quot;)">'+(u.role==='admin'?'تبدیل به استاد':'تبدیل به مدیر')+'</button>':'')+' <button class="btn btn-ghost" onclick="sendUserReset(&quot;'+esc(u.email)+'&quot;)">Reset password</button></td></tr>').join('')+
+      (state.adminUsers||[]).map(u=>'<tr><td>'+esc(u.display_name||'—')+'</td><td>'+esc(u.email)+'</td><td>'+esc(u.teacher_code||'—')+'</td><td>'+(u.role==='teacher'?'Teacher':u.role==='admin'?'Admin':u.role)+'</td><td>'+(u.active?'<span class="badge">Active</span>':'<span class="muted">Inactive</span>')+'</td><td><button class="btn btn-ghost" onclick="toggleAdminUser(&quot;'+u.id+'&quot;,'+(!u.active)+')">'+(u.active?'Deactivate':'Activate')+'</button> '+(state.adminRole==='super_admin'&&u.role!=='super_admin'?'<button class="btn btn-ghost" onclick="changeAdminUserRole(&quot;'+u.id+'&quot;,&quot;'+(u.role==='admin'?'teacher':'admin')+'&quot;)">'+(u.role==='admin'?'Promote to Teacher':'Promote to Admin')+'</button>':'')+' <button class="btn btn-ghost" onclick="sendUserReset(&quot;'+esc(u.email)+'&quot;)">Reset password</button></td></tr>').join('')+
       '</tbody></table></div>';
     return;
   }
