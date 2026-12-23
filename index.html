@@ -472,7 +472,7 @@ const EVENTS = [
 ];
 
 let state = {
-  view:'home', participantId:'', participantDbId:null, participantSessionToken:null, eventIndex:0,
+  view:'home', passwordRecoveryMode:false, participantId:'', participantDbId:null, participantSessionToken:null, eventIndex:0,
   decisions:[], currentEvent:null, phase:'speaking',
   selectedOption:null, currentReaction:null,
   followUpSelected:null, followUpReaction:null,
@@ -942,6 +942,14 @@ function startNew(){
 }
 
 function viewResearcher(){
+  if(state.passwordRecoveryMode) return `
+    <div class="glass" style="max-width:440px;margin:0 auto">
+      <h2>Set a new password</h2><p class="small muted">Enter a new password for the administrator account.</p>
+      <label class="label">New password</label><input id="f-newpassword" type="password" autocomplete="new-password" placeholder="At least 8 characters">
+      <label class="label" style="display:block;margin-top:12px">Confirm new password</label><input id="f-confirmpassword" type="password" autocomplete="new-password" placeholder="Repeat new password">
+      <div id="r-err" class="alert-rose" style="display:none;margin-top:12px"></div>
+      <button class="btn btn-primary" style="width:100%;margin-top:16px" onclick="completeAdminPasswordReset()">Save new password</button>
+    </div>`;
   if(!state.researcherAuthed) return `
     <div class="glass" style="max-width:440px;margin:0 auto"><h2>Administrator Sign In</h2>
       <p class="small muted">Sign in with your Supabase administrator account.</p>
@@ -1057,20 +1065,25 @@ function downloadFile(name,content,type){
 
 // Handle Supabase password recovery links.
 if(sb){
-  sb.auth.onAuthStateChange(async (event, session)=>{
+  sb.auth.onAuthStateChange((event, session)=>{
     if(event==='PASSWORD_RECOVERY' && session){
-      const next=prompt('Enter a new password (at least 8 characters):');
-      if(!next)return;
-      if(next.length<8){alert('Password must be at least 8 characters. Please request the reset email again.');return;}
-      const confirmNext=prompt('Confirm your new password:');
-      if(next!==confirmNext){alert('Passwords do not match. Please request the reset email again.');return;}
-      const {error}=await sb.auth.updateUser({password:next});
-      if(error){alert('Could not update password: '+error.message);return;}
-      alert('Password updated. You can now sign in to the Administrator Dashboard.');
-      await sb.auth.signOut();
-      if(state.view==='researcher'){state.researcherAuthed=false;render();}
+      state.passwordRecoveryMode=true;
+      state.researcherAuthed=false;
+      state.view='researcher';
+      render();
     }
   });
+}
+async function completeAdminPasswordReset(){
+  const e=$('r-err'),next=$('f-newpassword')?.value||'',confirmNext=$('f-confirmpassword')?.value||'';
+  if(!next||next.length<8){if(e){e.textContent='Password must be at least 8 characters.';e.style.display='block';}return;}
+  if(next!==confirmNext){if(e){e.textContent='Passwords do not match.';e.style.display='block';}return;}
+  const {error}=await sb.auth.updateUser({password:next});
+  if(error){if(e){e.textContent=error.message;e.style.display='block';}return;}
+  state.passwordRecoveryMode=false;
+  await sb.auth.signOut();
+  alert('Password updated. Now sign in with your new password.');
+  state.view='researcher';render();
 }
 
 // Initial application render
