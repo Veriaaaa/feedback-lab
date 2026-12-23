@@ -918,69 +918,43 @@ function startNew(){
 }
 
 function viewResearcher(){
-  if(!state.researcherAuthed){
-    return `
-      <div class="glass" style="max-width:440px;margin:0 auto">
-        <h2>Administrator Sign In</h2>
-        <p class="small muted" style="margin-bottom:16px">Sign in with your authorized Supabase account.</p>
-        <label class="label">Email</label>
-        <input id="f-admin-email" type="email" autocomplete="username" placeholder="Administrator email">
-        <label class="label" style="margin-top:12px">Password</label>
-        <input id="f-admin-password" type="password" autocomplete="current-password" placeholder="Password">
-        <div id="r-err" class="alert-rose" style="display:none;margin-top:12px"></div>
-        <button class="btn btn-primary" style="width:100%;margin-top:16px" onclick="researcherLogin()">Sign in</button>
-      </div>`;
-  }
-  return `
-    <div class="glass">
-      <h2>Administrator Dashboard</h2>
-      <p class="small muted">${esc(state.adminUser?.email||'')} · ${esc(state.adminRole||'')}</p>
-      <div class="row">
-        <button class="btn btn-primary" onclick="loadResearcherData()">↻ Refresh</button>
-        <button class="btn btn-violet" onclick="exportAllCSV()">Export CSV</button>
-        <button class="btn btn-ghost" onclick="exportAllJSON()">Export JSON</button>
-        <button class="btn btn-ghost" onclick="adminSignOut()">Sign out</button>
-      </div>
-      <div class="tiny muted" style="margin-top:8px">${esc(state.researcherStatus||'')}</div>
-    </div>
+  if(!state.researcherAuthed) return `
+    <div class="glass" style="max-width:440px;margin:0 auto"><h2>Administrator Sign In</h2>
+      <p class="small muted">Sign in with your Supabase administrator account.</p>
+      <label class="label">Email</label><input id="f-remail" type="email" autocomplete="username" placeholder="Administrator email">
+      <label class="label" style="display:block;margin-top:12px">Password</label><input id="f-rpassword" type="password" autocomplete="current-password" placeholder="Password">
+      <div id="r-err" class="alert-rose" style="display:none;margin-top:12px"></div>
+      <button class="btn btn-primary" style="width:100%;margin-top:16px" onclick="researcherLogin()">Sign in</button></div>`;
+  return `<div class="glass"><div class="row" style="justify-content:space-between"><div><h2>Administrator Dashboard</h2><p class="small muted">Live participants and teaching decisions.</p></div><button class="btn btn-ghost" onclick="researcherLogout()">Sign out</button></div>
+    <div class="row"><button class="btn btn-primary" onclick="loadResearcherData()">↻ Refresh</button><button class="btn btn-violet" onclick="exportAllCSV()">Export CSV</button><button class="btn btn-ghost" onclick="exportAllJSON()">Export JSON</button></div><div class="tiny muted" style="margin-top:8px">${esc(state.researcherStatus||'')}</div></div>
     <div class="glass" id="researcher-content"><h3>Loading…</h3></div>`;
 }
 async function researcherLogin(){
-  const e=$('r-err'); if(!sb){ if(e){e.textContent='Supabase connection unavailable.';e.style.display='block';} return; }
-  const email=$('f-admin-email')?.value?.trim(), password=$('f-admin-password')?.value;
-  if(!email||!password){ if(e){e.textContent='Enter email and password.';e.style.display='block';} return; }
-  const btn=document.querySelector('#f-admin-password')?.parentElement?.querySelector('button');
-  try{
-    if(btn){btn.disabled=true;btn.textContent='Signing in…';}
-    const {data,error}=await sb.auth.signInWithPassword({email,password});
-    if(error) throw error;
-    const {data:roleRow,error:roleError}=await sb.from('feedback_user_roles').select('role,active,email').eq('user_id',data.user.id).maybeSingle();
-    if(roleError) throw roleError;
-    if(!roleRow||!roleRow.active||!['super_admin','admin'].includes(roleRow.role)){
-      await sb.auth.signOut(); throw new Error('This account does not have active administrator access.');
-    }
-    state.adminUser=data.user; state.adminRole=roleRow.role; state.researcherAuthed=true;
-    render();
-  }catch(err){ if(e){e.textContent=err.message||'Sign-in failed.';e.style.display='block';} }
-  finally{if(btn){btn.disabled=false;btn.textContent='Sign in';}}
+  const e=$('r-err'),email=$('f-remail')?.value?.trim(),password=$('f-rpassword')?.value;
+  if(!sb){if(e){e.textContent='Supabase connection unavailable.';e.style.display='block';}return;}
+  if(!email||!password){if(e){e.textContent='Enter your email and password.';e.style.display='block';}return;}
+  const btn=document.querySelector('#app button.btn-primary');if(btn){btn.disabled=true;btn.textContent='Signing in…';}
+  const {data,error}=await sb.auth.signInWithPassword({email,password});
+  if(error){if(e){e.textContent=error.message;e.style.display='block';}if(btn){btn.disabled=false;btn.textContent='Sign in';}return;}
+  const {data:roleData,error:roleError}=await sb.from('feedback_user_roles').select('role,active').eq('user_id',data.user.id).maybeSingle();
+  if(roleError||!roleData||!roleData.active||!['super_admin','admin'].includes(roleData.role)){
+    await sb.auth.signOut();if(e){e.textContent='This account has no active administrator permission.';e.style.display='block';}if(btn){btn.disabled=false;btn.textContent='Sign in';}return;
+  }
+  state.researcherAuthed=true;state.adminRole=roleData.role;render();
 }
-async function adminSignOut(){
-  if(sb) await sb.auth.signOut();
-  state.researcherAuthed=false;state.adminUser=null;state.adminRole=null;state.allResponses=[];
-  render();
-}
+async function researcherLogout(){if(sb)await sb.auth.signOut();state.researcherAuthed=false;state.adminRole=null;state.allResponses=[];state.allParticipants=[];state.allAIInteractions=[];render();}
 async function loadResearcherData(){
-  const content=$('researcher-content'); if(!content||!sb)return;
-  content.innerHTML='<h3>Loading secure database records…</h3>';
-  const [responses,participants,ai]=await Promise.all([
-    sb.from('feedback_responses').select('*').order('created_at',{ascending:true}).limit(5000),
-    sb.from('feedback_participants').select('*').order('started_at',{ascending:false}).limit(2000),
-    sb.from('feedback_ai_interactions').select('*').order('created_at',{ascending:true}).limit(5000)
+  const content=$('researcher-content');if(!content||!sb)return;
+  state.researcherStatus='Loading live data…';
+  const [r,p,a]=await Promise.all([
+    sb.from('feedback_responses').select('*').order('created_at',{ascending:true}),
+    sb.from('feedback_participants').select('*').order('started_at',{ascending:false}),
+    sb.from('feedback_ai_interactions').select('*').order('created_at',{ascending:true})
   ]);
-  const failure=[responses,participants,ai].find(x=>x.error);
-  if(failure){content.innerHTML='<div class="alert-rose">'+esc(failure.error.message)+'</div>';state.researcherStatus='Database read failed';return;}
-  state.allResponses=responses.data||[];state.allParticipants=participants.data||[];state.allAIInteractions=ai.data||[];
-  state.researcherStatus=`${state.allParticipants.length} participants · ${state.allResponses.length} decisions · ${state.allAIInteractions.length} AI turns`;
+  const failed=[r,p,a].find(x=>x.error);
+  if(failed){content.innerHTML=`<div class="alert-rose">${esc(failed.error.message)}</div>`;state.researcherStatus='Could not load all data.';return;}
+  state.allResponses=r.data||[];state.allParticipants=p.data||[];state.allAIInteractions=a.data||[];
+  state.researcherStatus=`${state.allParticipants.length} participants · ${state.allResponses.length} decisions · ${state.allAIInteractions.length} AI interactions`;
   renderResearcherAggregated();
 }
 function renderResearcherAggregated(){
