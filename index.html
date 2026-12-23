@@ -783,7 +783,7 @@ function chooseOption(eventId, fbType){
   state.phase = 'reacting';
   render();
   // AI feedback
-  fetchAIFeedback(ev.utterance, ev.options[fbType], state.currentReaction.text).then(fb => {
+  fetchAIFeedback(ev.utterance, ev.options[fbType], state.currentReaction.text).then(async fb => {
     state.aiFeedbackCache[ev.id] = fb;
     if(state.participantDbId && fb && fb.feedback){
       try{await ingestFeedback({action:'ai_interaction',eventId:ev.id,turnNumber:1,studentUtterance:ev.utterance,teacherResponse:ev.options[state.selectedOption]||'',aiFeedback:fb.feedback,personalizedScenario:fb.nextScenario||null});}
