@@ -969,6 +969,7 @@ function viewResearcher(){
       <button class="btn ${state.adminTab==='responses'?'btn-primary':'btn-ghost'}" onclick="setAdminTab('responses')">Responses & Decisions</button>
       <button class="btn ${state.adminTab==='ai'?'btn-primary':'btn-ghost'}" onclick="setAdminTab('ai')">AI Interactions</button>
       <button class="btn ${state.adminTab==='users'?'btn-primary':'btn-ghost'}" onclick="setAdminTab('users')">Teachers & Users</button>
+      ${state.adminRole==='super_admin'?'<button class="btn ${state.adminTab===\'system\'?\'btn-primary\':\'btn-ghost\'}" onclick="setAdminTab(\'system\')">System Backup & Recovery</button>':''}
     </div><div class="glass" id="researcher-content"><h3>Loading…</h3></div>`;
 }
 async function sendAdminPasswordReset(){
@@ -1067,6 +1068,13 @@ function renderResearcherAggregated(){
       (ai.length?ai.slice().reverse().map(x=>{const p=pMap.get(x.participant_id)||{};return '<div class="stage-card" style="margin-bottom:12px"><div class="between"><b>'+esc(p.display_name||p.participant_code||x.participant_id)+'</b><span class="tiny muted">'+new Date(x.created_at).toLocaleString()+'</span></div><p class="small cyan" style="margin-top:8px">Activity: '+esc(x.event_id)+' · Turn '+esc(x.turn_number)+'</p><p class="small" style="margin-top:8px"><b>Student:</b> '+esc(x.student_utterance)+'</p><p class="small" style="margin-top:8px"><b>Teacher response:</b> '+esc(x.teacher_response)+'</p><div class="ai-feedback-box"><div class="ai-label">AI reflection</div><div class="ai-text">'+esc(x.ai_feedback)+'</div></div><details style="margin-top:10px"><summary class="small cyan">Personalized scenario</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;margin-top:8px">'+esc(JSON.stringify(x.personalized_scenario||{},null,2))+'</pre></details></div>';}).join(''):'<p class="muted small">No AI interactions have been saved yet. New AI feedback will appear here.</p>');
     return;
   }
+  if(state.adminTab==='system'&&state.adminRole==='super_admin'){
+    content.innerHTML='<h3>System Backup & Recovery</h3><p class="small muted" style="margin-bottom:16px">Protect and manage participant sessions, responses and AI interaction records. Only the super administrator can use these tools.</p>'+
+      '<div class="stage-card" style="margin-bottom:14px"><h4>Full Backup</h4><p class="small muted">Download all participant sessions, decisions and AI interaction history as a JSON file.</p><button class="btn btn-primary" style="margin-top:12px" onclick="downloadSystemBackup()">Download Full Backup</button><div id="backup-status" class="small muted" style="margin-top:8px"></div></div>'+
+      '<div class="stage-card" style="margin-bottom:14px"><h4>Restore Backup</h4><p class="small muted">Select a Feedback Lab JSON backup. Existing records with matching IDs will be updated; records not in the backup will remain. Restore does not recreate login accounts.</p><input id="restore-backup-file" type="file" accept=".json,application/json" style="margin-top:12px"><button class="btn btn-violet" style="margin-top:12px" onclick="restoreSystemBackup()">Validate & Restore Backup</button><div id="restore-status" class="small muted" style="margin-top:8px"></div></div>'+
+      '<div class="stage-card" style="border-color:rgba(244,63,94,.45)"><h4 style="color:#fda4af">Danger Zone · Reset All Research Data</h4><p class="small muted">Permanently delete all participant sessions, responses and AI interaction records. Teacher/admin login accounts and roles will be preserved. Download a backup first.</p><label class="label">Type DELETE ALL DATA to confirm</label><input id="reset-confirmation" autocomplete="off" placeholder="DELETE ALL DATA"><button class="btn" style="margin-top:12px;background:rgba(244,63,94,.18);color:#fda4af;border:1px solid rgba(244,63,94,.5)" onclick="resetAllResearchData()">Permanently delete research data</button><div id="reset-status" class="small muted" style="margin-top:8px"></div></div>';
+    return;
+  }
   if(state.adminTab==='users'&&state.adminRole!=='teacher'){
     content.innerHTML='<h3>Users and teachers ('+(state.adminUsers||[]).length+')</h3>'+
       '<div class="stage-card" style="margin:12px 0"><h4>Create Teacher / Admin Account</h4><div class="grid grid2"><div><label class="label">Full name</label><input id="new-user-name" placeholder="Teacher name"></div><div><label class="label">Email</label><input id="new-user-email" type="email" placeholder="teacher@example.com"></div><div><label class="label">Initial password (min 10 chars)</label><input id="new-user-password" type="password" placeholder="Temporary password"></div><div><label class="label">Role</label><select id="new-user-role"><option value="teacher">Teacher</option>'+(state.adminRole==='super_admin'?'<option value="admin">Administrator</option>':'')+'</select></div></div><button class="btn btn-primary" style="margin-top:12px" onclick="createAdminUser()">Create account</button><p class="tiny muted" style="margin-top:8px">A unique teacher code is generated. Give the teacher their email, initial password and code securely.</p><div id="user-action-status" class="small" style="margin-top:8px"></div></div>'+
@@ -1092,6 +1100,44 @@ async function createAdminUser(){
 async function toggleAdminUser(userId,active){try{await callAdminApi({action:'set_active',userId,active});await loadResearcherData();state.adminTab='users';renderResearcherAggregated();}catch(e){alert(e.message);}}
 async function changeAdminUserRole(userId,role){if(!confirm('Change this account role to '+role+'?'))return;try{await callAdminApi({action:'set_role',userId,role});await loadResearcherData();state.adminTab='users';renderResearcherAggregated();}catch(e){alert(e.message);}}
 async function sendUserReset(email){const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:'https://veriaaaa.github.io/feedback-lab/'});alert(error?error.message:'Password reset email sent if the account exists.');}
+
+async function downloadSystemBackup(){
+  const status=$('backup-status');if(status)status.textContent='Preparing backup…';
+  try{
+    const backup=await callAdminApi({action:'backup_data'});
+    const blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});
+    const url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download='feedback-lab-backup-'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';a.click();
+    URL.revokeObjectURL(url);
+    if(status)status.textContent='Backup downloaded. '+backup.data.participants.length+' participants, '+backup.data.responses.length+' responses, '+backup.data.interactions.length+' AI interactions.';
+  }catch(e){if(status)status.textContent='Backup failed: '+e.message;}
+}
+async function restoreSystemBackup(){
+  const status=$('restore-status'),file=$('restore-backup-file')?.files?.[0];
+  if(!file){if(status)status.textContent='Select a backup JSON file first.';return;}
+  if(file.size>5*1024*1024){if(status)status.textContent='File is larger than the 5 MB safety limit.';return;}
+  if(!confirm('Restore this backup? Existing records with matching IDs will be updated. Records absent from the backup will remain.'))return;
+  try{
+    if(status)status.textContent='Reading and validating backup…';
+    const backup=JSON.parse(await file.text());
+    if(backup?.format!=='feedback-lab-backup'||backup?.version!==1||!backup?.data)throw new Error('This is not a supported Feedback Lab backup.');
+    const result=await callAdminApi({action:'restore_data',backup});
+    if(status)status.textContent='Restore complete: '+result.restored.participants+' participants, '+result.restored.responses+' responses, '+result.restored.interactions+' AI interactions merged.';
+    await loadResearcherData();state.adminTab='system';renderResearcherAggregated();
+  }catch(e){if(status)status.textContent='Restore failed: '+e.message;}
+}
+async function resetAllResearchData(){
+  const status=$('reset-status'),confirmation=$('reset-confirmation')?.value||'';
+  if(confirmation!=='DELETE ALL DATA'){if(status)status.textContent='Confirmation text does not match.';return;}
+  if(!confirm('FINAL WARNING: This permanently deletes all participant sessions, responses and AI interactions. User accounts will remain. Continue?'))return;
+  try{
+    if(status)status.textContent='Deleting research data…';
+    const result=await callAdminApi({action:'reset_data',confirmation});
+    state.selectedParticipantId=null;
+    if(status)status.textContent='Reset complete. Deleted '+result.deleted.participants+' participants, '+result.deleted.responses+' responses and '+result.deleted.interactions+' AI interactions.';
+    await loadResearcherData();state.adminTab='system';renderResearcherAggregated();
+  }catch(e){if(status)status.textContent='Reset failed: '+e.message;}
+}
 
 function exportAllCSV(){
   const rows = [['participant_id','event_id','stage','feedback_type','created_at']];
