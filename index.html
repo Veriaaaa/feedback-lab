@@ -477,7 +477,7 @@ let state = {
   selectedOption:null, currentReaction:null,
   followUpSelected:null, followUpReaction:null,
   shuffleMap:{}, researcherAuthed:false, adminUser:null, adminRole:null,
-  allResponses:[], allParticipants:[], allAIInteractions:[], researcherStatus:'',
+  allResponses:[], allParticipants:[], allAIInteractions:[], adminUsers:[], adminTab:'overview', realtimeChannel:null, researcherStatus:'',
   aiFeedbackCache:{}, aiChallengeMap:{}, aiInteractionHistory:[], aiChallengeCounter:0
 };
 const $ = id => document.getElementById(id);
@@ -785,6 +785,10 @@ function chooseOption(eventId, fbType){
   // AI feedback
   fetchAIFeedback(ev.utterance, ev.options[fbType], state.currentReaction.text).then(fb => {
     state.aiFeedbackCache[ev.id] = fb;
+    if(state.participantDbId && fb && fb.feedback){
+      try{await ingestFeedback({action:'ai_interaction',eventId:ev.id,turnNumber:1,studentUtterance:ev.utterance,teacherResponse:ev.options[state.selectedOption]||'',aiFeedback:fb.feedback,personalizedScenario:fb.nextScenario||null});}
+      catch(saveError){console.error('Initial AI interaction sync failed:',saveError.message);state.syncError=saveError.message;}
+    }
     showAIFeedback(fb);
   }).catch(err => {
     const failure = { _error: err?.message || String(err) };
@@ -958,9 +962,14 @@ function viewResearcher(){
       <div id="r-err" class="alert-rose" style="display:none;margin-top:12px"></div>
       <button class="btn btn-primary" style="width:100%;margin-top:16px" onclick="researcherLogin()">Sign in</button>
       <button class="btn btn-ghost" style="width:100%;margin-top:10px" onclick="sendAdminPasswordReset()">Forgot password? Send reset email</button></div>`;
-  return `<div class="glass"><div class="row" style="justify-content:space-between"><div><h2>Administrator Dashboard</h2><p class="small muted">Live participants and teaching decisions.</p></div><button class="btn btn-ghost" onclick="researcherLogout()">Sign out</button></div>
+  return `<div class="glass"><div class="row" style="justify-content:space-between"><div><h2>Administrator Dashboard</h2><p class="small muted">Live participants, decisions, AI reflections and account management.</p></div><button class="btn btn-ghost" onclick="researcherLogout()">Sign out</button></div>
     <div class="row"><button class="btn btn-primary" onclick="loadResearcherData()">↻ Refresh</button><button class="btn btn-violet" onclick="exportAllCSV()">Export CSV</button><button class="btn btn-ghost" onclick="exportAllJSON()">Export JSON</button></div><div class="tiny muted" style="margin-top:8px">${esc(state.researcherStatus||'')}</div></div>
-    <div class="glass" id="researcher-content"><h3>Loading…</h3></div>`;
+    <div class="row" style="margin:12px 0;gap:8px">
+      <button class="btn ${state.adminTab==='overview'?'btn-primary':'btn-ghost'}" onclick="setAdminTab('overview')">Overview</button>
+      <button class="btn ${state.adminTab==='responses'?'btn-primary':'btn-ghost'}" onclick="setAdminTab('responses')">Responses & Decisions</button>
+      <button class="btn ${state.adminTab==='ai'?'btn-primary':'btn-ghost'}" onclick="setAdminTab('ai')">AI Interactions</button>
+      <button class="btn ${state.adminTab==='users'?'btn-primary':'btn-ghost'}" onclick="setAdminTab('users')">Users & Teachers</button>
+    </div><div class="glass" id="researcher-content"><h3>Loading…</h3></div>`;
 }
 async function sendAdminPasswordReset(){
   const e=$('r-err'),email=$('f-remail')?.value?.trim();
@@ -994,58 +1003,60 @@ async function loadResearcherData(){
   const failed=[r,p,a].find(x=>x.error);
   if(failed){content.innerHTML=`<div class="alert-rose">${esc(failed.error.message)}</div>`;state.researcherStatus='Could not load all data.';return;}
   state.allResponses=r.data||[];state.allParticipants=p.data||[];state.allAIInteractions=a.data||[];
-  state.researcherStatus=`${state.allParticipants.length} participants · ${state.allResponses.length} decisions · ${state.allAIInteractions.length} AI interactions`;
+  const {data:adminData,error:adminError}=await sb.functions.invoke('admin-api',{body:{action:'list_users'}});
+  if(!adminError&&adminData?.users)state.adminUsers=adminData.users;
+  state.researcherStatus=`${state.allParticipants.length} participants · ${state.allResponses.length} decisions · ${state.allAIInteractions.length} AI interactions · ${state.adminUsers.length} accounts`;
+  if(!state.realtimeChannel){
+    state.realtimeChannel=sb.channel('feedback-lab-admin-live')
+      .on('postgres_changes',{event:'*',schema:'public',table:'feedback_responses'},()=>loadResearcherData())
+      .on('postgres_changes',{event:'*',schema:'public',table:'feedback_participants'},()=>loadResearcherData())
+      .on('postgres_changes',{event:'*',schema:'public',table:'feedback_ai_interactions'},()=>loadResearcherData())
+      .subscribe();
+  }
   renderResearcherAggregated();
 }
+function setAdminTab(tab){state.adminTab=tab;renderResearcherAggregated();}
 function renderResearcherAggregated(){
-  const content = $('researcher-content'); if(!content) return;
-  const all = state.allResponses || [];
-  if(!all.length){
-    content.innerHTML = '<h3>No responses yet</h3><p class="small muted">No participants have submitted responses to the database.</p>';
+  const content=$('researcher-content');if(!content)return;
+  const participants=state.allParticipants||[],responses=state.allResponses||[],ai=state.allAIInteractions||[];
+  const pMap=new Map(participants.map(p=>[p.id,p]));
+  if(state.adminTab==='responses'){
+    content.innerHTML='<h3>Participant decisions and answers ('+responses.length+')</h3>'+
+      (responses.length?'<div style="overflow:auto;max-height:70vh"><table><thead><tr><th>Participant</th><th>Activity</th><th>Stage</th><th>Feedback type</th><th>Teacher decision</th><th>Time</th></tr></thead><tbody>'+
+      responses.slice().reverse().map(r=>{const p=pMap.get(r.participant_id)||{};return '<tr><td>'+esc(p.display_name||p.participant_code||r.participant_id)+'</td><td>'+esc(r.event_id)+(r.is_followup?' · follow-up':'')+'</td><td>'+esc(r.stage)+'</td><td>'+esc(FB[r.feedback_type]?.name||r.feedback_type)+'</td><td style="min-width:260px;white-space:normal">'+esc(r.teacher_decision||'—')+'</td><td>'+new Date(r.created_at).toLocaleString()+'</td></tr>';}).join('')+
+      '</tbody></table></div>':'<p class="muted small">No responses recorded yet.</p>');
     return;
   }
-  const byParticipant = {};
-  all.forEach(r => {
-    if(!byParticipant[r.participant_id]) byParticipant[r.participant_id] = [];
-    byParticipant[r.participant_id].push({ eventId: r.event_id, stage: r.stage, feedbackType: r.feedback_type, timestamp: r.created_at });
-  });
-  const participantIds = Object.keys(byParticipant);
-  const allDecisions = [];
-  participantIds.forEach(pid => byParticipant[pid].forEach(d => allDecisions.push(d)));
-  const overall = computeOverall(allDecisions);
-  const stageAgg = STAGES.map(st => ({ stage:st, profile:computeStageProfile(allDecisions, st.id) }));
-
-  const overallBars = FB_KEYS.map(k=>`<div class="bar-row"><div style="color:${FB[k].color}">${FB[k].name}</div><div class="bar-track"><div class="bar-fill" style="width:${overall.percentages[k]}%;background:${FB[k].color}"></div></div><div class="muted">${overall.counts[k]} (${overall.percentages[k]}%)</div></div>`).join('');
-  const stageBars = stageAgg.map(sa=>`
-    <div class="stage-card" style="margin-bottom:10px"><h4><span class="classroom-stage-tag ${sa.stage.cls}">${sa.stage.title}</span></h4>
-      ${FB_KEYS.map(k=>`<div class="bar-row" style="grid-template-columns:130px 1fr 50px;font-size:11px;margin-top:6px"><div style="color:${FB[k].color}">${FB[k].name}</div><div class="bar-track"><div class="bar-fill" style="width:${sa.profile.percentages[k]}%;background:${FB[k].color}"></div></div><div class="muted">${sa.profile.percentages[k]}%</div></div>`).join('')}
-    </div>`).join('');
-
-  const participantRows = participantIds.map(pid => {
-    const decs = byParticipant[pid];
-    const pOverall = computeOverall(decs);
-    const pLabel = profileLabel(pOverall);
-    return `<tr>
-      <td>${esc(pid)}</td>
-      <td>${esc(pLabel)}</td>
-      <td>${decs.length}</td>
-      <td>${new Date(decs[decs.length-1].timestamp).toLocaleString()}</td>
-    </tr>`;
-  }).join('');
-
-  content.innerHTML = `
-    <h3>Overall feedback profile</h3>
-    <div class="glass">${overallBars}</div>
-    <h3>Feedback by lesson stage</h3>
-    ${stageBars}
-    <h3>Participants (${participantIds.length})</h3>
-    <div style="overflow-x:auto">
-      <table style="width:100%;border-collapse:collapse;font-size:12px">
-        <thead><tr><th align="left">Participant</th><th align="left">Profile</th><th>Responses</th><th align="left">Last activity</th></tr></thead>
-        <tbody>${participantRows}</tbody>
-      </table>
-    </div>`;
+  if(state.adminTab==='ai'){
+    content.innerHTML='<h3>AI interactions ('+ai.length+')</h3>'+
+      (ai.length?ai.slice().reverse().map(x=>{const p=pMap.get(x.participant_id)||{};return '<div class="stage-card" style="margin-bottom:12px"><div class="between"><b>'+esc(p.display_name||p.participant_code||x.participant_id)+'</b><span class="tiny muted">'+new Date(x.created_at).toLocaleString()+'</span></div><p class="small cyan" style="margin-top:8px">Activity: '+esc(x.event_id)+' · Turn '+esc(x.turn_number)+'</p><p class="small" style="margin-top:8px"><b>Student:</b> '+esc(x.student_utterance)+'</p><p class="small" style="margin-top:8px"><b>Teacher response:</b> '+esc(x.teacher_response)+'</p><div class="ai-feedback-box"><div class="ai-label">AI reflection</div><div class="ai-text">'+esc(x.ai_feedback)+'</div></div><details style="margin-top:10px"><summary class="small cyan">Personalized scenario</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;margin-top:8px">'+esc(JSON.stringify(x.personalized_scenario||{},null,2))+'</pre></details></div>';}).join(''):'<p class="muted small">No AI interactions have been saved yet. New AI feedback will appear here.</p>');
+    return;
+  }
+  if(state.adminTab==='users'){
+    content.innerHTML='<h3>Users and teachers ('+(state.adminUsers||[]).length+')</h3>'+
+      '<div class="stage-card" style="margin:12px 0"><h4>Create teacher / admin account</h4><div class="grid grid2"><div><label class="label">Full name</label><input id="new-user-name" placeholder="Teacher name"></div><div><label class="label">Email</label><input id="new-user-email" type="email" placeholder="teacher@example.com"></div><div><label class="label">Initial password (min 10 chars)</label><input id="new-user-password" type="password" placeholder="Temporary password"></div><div><label class="label">Role</label><select id="new-user-role"><option value="teacher">Teacher</option>'+(state.adminRole==='super_admin'?'<option value="admin">Administrator</option>':'')+'</select></div></div><button class="btn btn-primary" style="margin-top:12px" onclick="createAdminUser()">Create account</button><p class="tiny muted" style="margin-top:8px">A unique teacher code is generated. Give the teacher their email, initial password and code securely.</p><div id="user-action-status" class="small" style="margin-top:8px"></div></div>'+
+      '<div style="overflow:auto"><table><thead><tr><th>Name</th><th>Email</th><th>Teacher code</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody>'+
+      (state.adminUsers||[]).map(u=>'<tr><td>'+esc(u.display_name||'—')+'</td><td>'+esc(u.email)+'</td><td>'+esc(u.teacher_code||'—')+'</td><td>'+esc(u.role)+'</td><td>'+(u.active?'<span class="badge">Active</span>':'<span class="muted">Inactive</span>')+'</td><td><button class="btn btn-ghost" onclick="toggleAdminUser(&quot;'+u.id+'&quot;,'+(!u.active)+')">'+(u.active?'Deactivate':'Activate')+'</button> '+(state.adminRole==='super_admin'&&u.role!=='super_admin'?'<button class="btn btn-ghost" onclick="changeAdminUserRole(&quot;'+u.id+'&quot;,&quot;'+(u.role==='admin'?'teacher':'admin')+'&quot;)">'+(u.role==='admin'?'Make teacher':'Make admin')+'</button>':'')+' <button class="btn btn-ghost" onclick="sendUserReset(&quot;'+esc(u.email)+'&quot;)">Reset password</button></td></tr>').join('')+
+      '</tbody></table></div>';
+    return;
+  }
+  const byParticipant={};responses.forEach(r=>(byParticipant[r.participant_id]??=[]).push({feedbackType:r.feedback_type,stage:r.stage,timestamp:r.created_at}));
+  const allDecisions=Object.values(byParticipant).flat();
+  const overall=computeOverall(allDecisions);
+  const overallBars=FB_KEYS.map(k=>'<div class="bar-row"><div style="color:'+FB[k].color+'">'+FB[k].name+'</div><div class="bar-track"><div class="bar-fill" style="width:'+overall.percentages[k]+'%;background:'+FB[k].color+'"></div></div><div class="muted">'+overall.counts[k]+' ('+overall.percentages[k]+'%)</div></div>').join('');
+  const stageBars=STAGES.map(st=>{const p=computeStageProfile(allDecisions,st.id);return '<div class="stage-card" style="margin-bottom:10px"><h4>'+st.title+'</h4>'+FB_KEYS.map(k=>'<div class="bar-row" style="grid-template-columns:130px 1fr 50px;font-size:11px;margin-top:6px"><div style="color:'+FB[k].color+'">'+FB[k].name+'</div><div class="bar-track"><div class="bar-fill" style="width:'+p.percentages[k]+'%;background:'+FB[k].color+'"></div></div><div class="muted">'+p.percentages[k]+'%</div></div>').join('')+'</div>';}).join('');
+  const participantRows=participants.map(p=>{const ds=byParticipant[p.id]||[];return '<tr><td>'+esc(p.display_name||p.participant_code)+'</td><td>'+esc(p.participant_code)+'</td><td>'+esc(p.session_status)+'</td><td>'+ds.length+'</td><td>'+new Date(p.started_at).toLocaleString()+'</td></tr>';}).join('');
+  content.innerHTML='<h3>Overall feedback profile</h3><div class="glass">'+overallBars+'</div><h3>Feedback by lesson stage</h3>'+stageBars+
+    '<h3>Participants ('+participants.length+')</h3><div style="overflow:auto"><table><thead><tr><th>Name</th><th>Participant code</th><th>Status</th><th>Responses</th><th>Started</th></tr></thead><tbody>'+participantRows+'</tbody></table></div>'+
+    '<div class="grid grid3" style="margin-top:16px"><div class="stage-card"><div class="stat-num">'+participants.length+'</div><div class="small muted">Participants</div></div><div class="stage-card"><div class="stat-num">'+responses.length+'</div><div class="small muted">Decisions</div></div><div class="stage-card"><div class="stat-num">'+ai.length+'</div><div class="small muted">AI interactions</div></div></div>';
 }
+async function callAdminApi(body){const {data,error}=await sb.functions.invoke('admin-api',{body});if(error)throw new Error(error.message||'Admin API failed');if(data?.error)throw new Error(data.error);return data;}
+async function createAdminUser(){
+  const status=$('user-action-status');try{const result=await callAdminApi({action:'create_user',displayName:$('new-user-name').value,email:$('new-user-email').value,password:$('new-user-password').value,role:$('new-user-role').value});if(status)status.textContent='Created: '+result.user.email+' · Teacher code: '+result.user.teacher_code;await loadResearcherData();state.adminTab='users';renderResearcherAggregated();}catch(e){if(status)status.textContent='Error: '+e.message;}
+}
+async function toggleAdminUser(userId,active){try{await callAdminApi({action:'set_active',userId,active});await loadResearcherData();state.adminTab='users';renderResearcherAggregated();}catch(e){alert(e.message);}}
+async function changeAdminUserRole(userId,role){if(!confirm('Change this account role to '+role+'?'))return;try{await callAdminApi({action:'set_role',userId,role});await loadResearcherData();state.adminTab='users';renderResearcherAggregated();}catch(e){alert(e.message);}}
+async function sendUserReset(email){const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:'https://veriaaaa.github.io/feedback-lab/'});alert(error?error.message:'Password reset email sent if the account exists.');}
 
 function exportAllCSV(){
   const rows = [['participant_id','event_id','stage','feedback_type','created_at']];
