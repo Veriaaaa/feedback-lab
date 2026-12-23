@@ -488,17 +488,17 @@ function shuffle(arr){ const a=[...arr]; for(let i=a.length-1;i>0;i--){ const j=
 function getShuffled(id){ if(!state.shuffleMap[id]) state.shuffleMap[id]=shuffle(FB_KEYS); return state.shuffleMap[id]; }
 
 // ═══════════════════════════════════════════════════════════════════
-// AI FEEDBACK — بازخورد شخصی‌سازی‌شده با ChatGPT
+// AI FEEDBACK — AI-Personalized FeedbackChatGPT
 // ═══════════════════════════════════════════════════════════════════
 async function fetchAIFeedback(scenario, teacherResponse, studentReaction) {
   if (!window.supabase) return { _error: 'کتابخانه Supabase بارگذاری نشده است. اینترنت یا دسترسی به cdn.jsdelivr.net را بررسی کنید.' };
-  if (!sb) return { _error: 'اتصال Supabase ساخته نشده است. آدرس پروژه و کلید عمومی را بررسی کنید.' };
+  if (!sb) return { _error: 'Supabase client could not be initialized. Check the project URL and public key.' };
   try {
     const { data, error } = await sb.functions.invoke('ai-feedback', {
       body: { scenario, teacherResponse, studentReaction }
     });
     if (error) {
-      let detail = error.message || 'خطای نامشخص در فراخوانی تابع';
+      let detail = error.message || 'Unknown function invocation error';
       try {
         if (error.context && typeof error.context.json === 'function') {
           const body = await error.context.clone().json();
@@ -510,7 +510,7 @@ async function fetchAIFeedback(scenario, teacherResponse, studentReaction) {
       console.error('AI feedback error:', error);
       return { _error: detail };
     }
-    if (!data || !data.feedback) return { _error: 'تابع اجرا شد اما پاسخ معتبرِ feedback برنگرداند.' };
+    if (!data || !data.feedback) return { _error: 'The function returned an invalid feedback response.' };
     return data;
   } catch (e) {
     console.error('AI feedback failed:', e);
@@ -538,11 +538,11 @@ function showAIFeedback(result) {
     box.innerHTML = `<div class="ai-feedback-box"><div class="ai-label">🤖 Personalized AI Reflection</div><div class="ai-text">${esc(result.feedback)}</div></div>` +
       renderAIChallenge(state.currentEvent?.id || 'unknown', result.nextScenario);
   } else {
-    const detail = result && result._error ? result._error : 'پاسخ خالی از تابع ai-feedback دریافت شد.';
+    const detail = result && result._error ? result._error : 'The ai-feedback function returned an empty response.';
     box.innerHTML = `<div class="ai-feedback-box" style="border-color:rgba(248,113,113,.45);background:rgba(127,29,29,.12)">
       <div class="ai-label" style="color:#fca5a5">AI connection error</div>
       <div class="ai-text" style="color:#fecaca;font-style:normal">${esc(detail)}</div>
-      <div class="ai-text" style="margin-top:8px;font-style:normal">این متن خطای واقعی است؛ آن را برای پشتیبانی ارسال کنید.</div>
+      <div class="ai-text" style="margin-top:8px;font-style:normal">This is the actual error. Send it to support.</div>
     </div>`;
   }
 }
