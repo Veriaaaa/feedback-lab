@@ -1000,3 +1000,43 @@ function renderResearcherAggregated(){
     return `<tr>
       <td>${esc(pid)}</td>
       <td>${esc(pLabel)}</td>
+      <td>${decs.length}</td>
+      <td>${new Date(decs[decs.length-1].timestamp).toLocaleString()}</td>
+    </tr>`;
+  }).join('');
+
+  content.innerHTML = `
+    <h3>Overall feedback profile</h3>
+    <div class="glass">${overallBars}</div>
+    <h3>Feedback by lesson stage</h3>
+    ${stageBars}
+    <h3>Participants (${participantIds.length})</h3>
+    <div style="overflow-x:auto">
+      <table style="width:100%;border-collapse:collapse;font-size:12px">
+        <thead><tr><th align="left">Participant</th><th align="left">Profile</th><th>Responses</th><th align="left">Last activity</th></tr></thead>
+        <tbody>${participantRows}</tbody>
+      </table>
+    </div>`;
+}
+
+function exportAllCSV(){
+  const rows = [['participant_id','event_id','stage','feedback_type','created_at']];
+  (state.allResponses||[]).forEach(r=>rows.push([r.participant_id,r.event_id,r.stage,r.feedback_type,r.created_at]));
+  const csv = rows.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\\n');
+  downloadFile('feedback-lab-responses.csv',csv,'text/csv;charset=utf-8');
+}
+function exportAllJSON(){
+  downloadFile('feedback-lab-responses.json',JSON.stringify(state.allResponses||[],null,2),'application/json');
+}
+function downloadFile(name,content,type){
+  const blob=new Blob([content],{type});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a'); a.href=url; a.download=name; a.click();
+  URL.revokeObjectURL(url);
+}
+
+// Initial application render
+render();
+</script>
+</body>
+</html>
