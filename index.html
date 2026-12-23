@@ -994,8 +994,8 @@ async function researcherLogin(){
     return;
   }
   const role=access?.role;
-  if(!['super_admin','admin'].includes(role)){
-    await sb.auth.signOut();if(e){e.textContent='This account does not have active administrator access.';e.style.display='block';}if(btn){btn.disabled=false;btn.textContent='Sign in';}return;
+  if(!['super_admin','admin','teacher'].includes(role)){
+    await sb.auth.signOut();if(e){e.textContent='This account is inactive or does not have a valid dashboard role.';e.style.display='block';}if(btn){btn.disabled=false;btn.textContent='Sign in';}return;
   }
   state.researcherAuthed=true;state.adminRole=role;state.adminTab='overview';render();
 }
