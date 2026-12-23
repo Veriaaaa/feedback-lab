@@ -1097,7 +1097,7 @@ function renderResearcherAggregated(){
     content.innerHTML='<h3>Users and teachers ('+(state.adminUsers||[]).length+')</h3>'+
       '<div class="stage-card" style="margin:12px 0"><h4>Create Teacher / Admin Account</h4><div class="grid grid2"><div><label class="label">Full name</label><input id="new-user-name" placeholder="Teacher name"></div><div><label class="label">Email</label><input id="new-user-email" type="email" placeholder="teacher@example.com"></div><div><label class="label">Initial password (min 10 chars)</label><input id="new-user-password" type="password" placeholder="Temporary password"></div><div><label class="label">Role</label><select id="new-user-role"><option value="teacher">Teacher</option>'+(state.adminRole==='super_admin'?'<option value="admin">Administrator</option>':'')+'</select></div></div><button class="btn btn-primary" style="margin-top:12px" onclick="createAdminUser()">Create account</button><p class="tiny muted" style="margin-top:8px">A unique teacher code is generated. Give the teacher their email, initial password and code securely.</p><div id="user-action-status" class="small" style="margin-top:8px"></div></div>'+
       '<div style="overflow:auto"><table><thead><tr><th>Name</th><th>Email</th><th>Teacher code</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody>'+
-      (state.adminUsers||[]).map(u=>'<tr><td>'+esc(u.display_name||'—')+'</td><td>'+esc(u.email)+'</td><td>'+esc(u.teacher_code||'—')+'</td><td>'+(u.role==='teacher'?'Teacher':u.role==='admin'?'Admin':u.role)+'</td><td>'+(u.active?'<span class="badge">Active</span>':'<span class="muted">Inactive</span>')+'</td><td><button class="btn btn-ghost" onclick="toggleAdminUser(&quot;'+u.id+'&quot;,'+(!u.active)+')">'+(u.active?'Deactivate':'Activate')+'</button> '+(state.adminRole==='super_admin'&&u.role!=='super_admin'?'<button class="btn btn-ghost" onclick="changeAdminUserRole(&quot;'+u.id+'&quot;,&quot;'+(u.role==='admin'?'teacher':'admin')+'&quot;)">'+(u.role==='admin'?'Promote to Teacher':'Promote to Admin')+'</button>':'')+' <button class="btn btn-ghost" onclick="sendUserReset(&quot;'+esc(u.email)+'&quot;)">Reset password</button></td></tr>').join('')+
+      (state.adminUsers||[]).map(u=>'<tr><td>'+esc(u.display_name||'—')+'</td><td>'+esc(u.email)+'</td><td>'+esc(u.teacher_code||'—')+'</td><td>'+(u.role==='teacher'?'Teacher':u.role==='admin'?'Admin':u.role)+'</td><td>'+(u.active?'<span class="badge">Active</span>':'<span class="muted">Inactive</span>')+'</td><td><button class="btn btn-ghost" onclick="toggleAdminUser(&quot;'+u.id+'&quot;,'+(!u.active)+')">'+(u.active?'Deactivate':'Activate')+'</button> '+(state.adminRole==='super_admin'&&u.role!=='super_admin'?'<button class="btn btn-ghost" onclick="changeAdminUserRole(&quot;'+u.id+'&quot;,&quot;'+(u.role==='admin'?'teacher':'admin')+'&quot;)">'+(u.role==='admin'?'Promote to Teacher':'Promote to Admin')+'</button>':'')+' <button class="btn btn-ghost" onclick="editAdminUser(&quot;'+u.id+'&quot;)">Edit</button> <button class="btn btn-ghost" onclick="sendUserReset(&quot;'+esc(u.email)+'&quot;)">Reset password</button> '+(state.adminRole==='super_admin'||u.role==='teacher'?'<button class="btn btn-ghost" style="color:#fda4af;border-color:rgba(244,63,94,.45)" onclick="deleteAdminUser(&quot;'+u.id+'&quot;)">Delete</button>':'')+'</td></tr>').join('')+
       '</tbody></table></div>';
     return;
   }
@@ -1117,6 +1117,30 @@ async function createAdminUser(){
 }
 async function toggleAdminUser(userId,active){try{await callAdminApi({action:'set_active',userId,active});await loadResearcherData();state.adminTab='users';renderResearcherAggregated();}catch(e){alert(e.message);}}
 async function changeAdminUserRole(userId,role){if(!confirm('Change this account role to '+role+'?'))return;try{await callAdminApi({action:'set_role',userId,role});await loadResearcherData();state.adminTab='users';renderResearcherAggregated();}catch(e){alert(e.message);}}
+async function editAdminUser(userId){
+  const user=(state.adminUsers||[]).find(u=>u.id===userId);
+  if(!user)return;
+  const displayName=prompt('Edit full name:',user.display_name||'');
+  if(displayName===null)return;
+  const email=prompt('Edit email address:',user.email||'');
+  if(email===null)return;
+  try{
+    await callAdminApi({action:'update_user',userId,displayName,email});
+    await loadResearcherData();state.adminTab='users';renderResearcherAggregated();
+    alert('User details updated successfully.');
+  }catch(e){alert('Could not update user: '+e.message);}
+}
+async function deleteAdminUser(userId){
+  const user=(state.adminUsers||[]).find(u=>u.id===userId);
+  if(!user)return;
+  if(!confirm('Permanently delete '+(user.display_name||user.email)+'? This removes the login account and its teacher access. This action cannot be undone.'))return;
+  if(prompt('Type DELETE USER to confirm:')!=='DELETE USER')return;
+  try{
+    await callAdminApi({action:'delete_user',userId});
+    await loadResearcherData();state.adminTab='users';renderResearcherAggregated();
+    alert('User account deleted.');
+  }catch(e){alert('Could not delete user: '+e.message);}
+}
 async function sendUserReset(email){const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:'https://veriaaaa.github.io/feedback-lab/'});alert(error?error.message:'Password reset email sent if the account exists.');}
 
 async function downloadSystemBackup(){
