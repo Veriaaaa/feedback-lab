@@ -472,7 +472,7 @@ const EVENTS = [
 ];
 
 let state = {
-  view:'home', participantId:'', participantDbId:null, eventIndex:0,
+  view:'home', participantId:'', participantDbId:null, participantSessionToken:null, eventIndex:0,
   decisions:[], currentEvent:null, phase:'speaking',
   selectedOption:null, currentReaction:null,
   followUpSelected:null, followUpReaction:null,
@@ -558,15 +558,14 @@ async function submitAIChallenge(challengeId) {
   if (button) { button.disabled = true; button.textContent = 'Analyzing…'; }
   const follow = await fetchAIFeedback(item.challenge.studentUtterance, answer, item.challenge.studentReaction || 'The student is waiting for the teacher response.');
   state.aiInteractionHistory.push({ eventId:item.eventId, scenario:item.challenge, teacherResponse:answer, result:follow, timestamp:new Date().toISOString() });
-  if(state.participantDbId && sb && follow && follow.feedback){
-    const {error:saveError}=await sb.from('feedback_ai_interactions').insert({
-      participant_id:state.participantDbId,event_id:item.eventId,
-      turn_number:state.aiInteractionHistory.length,
-      student_utterance:item.challenge.studentUtterance||null,
-      teacher_response:answer,ai_feedback:follow.feedback,
-      personalized_scenario:follow.nextScenario||null
-    });
-    if(saveError)console.error('AI interaction sync failed:',saveError.message);
+  if(state.participantDbId && follow && follow.feedback){
+    try{
+      await ingestFeedback({action:'ai_interaction',eventId:item.eventId,
+        turnNumber:state.aiInteractionHistory.length,
+        studentUtterance:item.challenge.studentUtterance||'',
+        teacherResponse:answer,aiFeedback:follow.feedback,
+        personalizedScenario:follow.nextScenario||null});
+    }catch(saveError){console.error('AI interaction sync failed:',saveError.message);state.syncError=saveError.message;}
   }
   if (box) {
     if (!follow || !follow.feedback) {
@@ -586,14 +585,23 @@ async function submitAIChallenge(challengeId) {
 // ═══════════════════════════════════════════════════════════════════
 // CLOUD SYNC
 // ═══════════════════════════════════════════════════════════════════
-async function pushDecision(eventId, stage, fbType, isFollowup){
-  if(!sb||!state.participantDbId)return;
-  const ev=EVENTS.find(e=>e.id===eventId.replace('-followup',''));
-  const {error}=await sb.from('feedback_responses').insert({
-    participant_id:state.participantDbId,event_id:eventId,stage,
-    feedback_type:fbType,teacher_decision:ev?.options?.[fbType]||null,is_followup:!!isFollowup
+async function ingestFeedback(payload){
+  const response=await fetch(SUPABASE_URL+'/functions/v1/feedback-ingest',{
+    method:'POST',
+    headers:{'Content-Type':'application/json','apikey':SUPABASE_ANON_KEY,'x-session-token':state.participantSessionToken||''},
+    body:JSON.stringify(payload)
   });
-  if(error)console.error('Response sync failed:',error.message);
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok) throw new Error(data.error||'Secure save failed (HTTP '+response.status+')');
+  return data;
+}
+async function pushDecision(eventId, stage, fbType, isFollowup){
+  if(!state.participantDbId||!state.participantSessionToken)return;
+  const ev=EVENTS.find(e=>e.id===eventId.replace('-followup',''));
+  try{
+    await ingestFeedback({action:'decision',eventId,stage,feedbackType:fbType,
+      teacherDecision:ev?.options?.[fbType]||'',isFollowup:!!isFollowup});
+  }catch(error){console.error('Response sync failed:',error.message);state.syncError=error.message;}
 }
 
 function render(){
@@ -670,10 +678,10 @@ async function startSimulation(){
   if(!sb){err.textContent='Database connection is unavailable. Please try again later.';err.style.display='block';return;}
   const btn=document.querySelector('#app button.btn-primary');if(btn){btn.disabled=true;btn.textContent='Starting…';}
   try{
-    const code = pid + '-' + Date.now().toString(36);
-    const {data,error}=await sb.from('feedback_participants').insert({participant_code:code,display_name:pid,session_status:'active'}).select('id').single();
-    if(error) throw error;
-    state.participantDbId=data.id;
+    const created=await ingestFeedback({action:'create_session',displayName:pid});
+    if(!created.participantId||!created.sessionToken) throw new Error('Session service returned an invalid response.');
+    state.participantDbId=created.participantId;
+    state.participantSessionToken=created.sessionToken;
     state.participantId=pid;state.eventIndex=0;state.decisions=[];
     state.shuffleMap={};state.currentEvent=EVENTS[0];state.phase='speaking';
     state.selectedOption=null;state.currentReaction=null;state.followUpSelected=null;state.followUpReaction=null;
@@ -803,7 +811,7 @@ function nextEvent(){
     state.phase='speaking'; state.selectedOption=null;
     state.currentReaction=null; state.followUpSelected=null; state.followUpReaction=null;
     render(); window.scrollTo(0,0);
-  } else go('results');
+  } else { ingestFeedback({action:'complete_session'}).catch(e=>console.warn('Session completion sync failed',e)); go('results'); }
 }
 
 function computeOverall(decisions){
@@ -927,7 +935,7 @@ function downloadCSV(){
 }
 function startNew(){
   if(!confirm('Start a new lesson session?')) return;
-  state.participantId=''; state.participantDbId=null; state.decisions=[]; state.eventIndex=0;
+  state.participantId=''; state.participantDbId=null; state.participantSessionToken=null; state.decisions=[]; state.eventIndex=0;
   state.shuffleMap={}; state.currentEvent=null;
   state.aiFeedbackCache={};
   go('home');
