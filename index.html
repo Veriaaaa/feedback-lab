@@ -472,7 +472,7 @@ const EVENTS = [
 ];
 
 let state = {
-  view:'home', participantId:'', eventIndex:0,
+  view:'home', participantId:'', participantDbId:null, eventIndex:0,
   decisions:[], currentEvent:null, phase:'speaking',
   selectedOption:null, currentReaction:null,
   followUpSelected:null, followUpReaction:null,
@@ -558,6 +558,16 @@ async function submitAIChallenge(challengeId) {
   if (button) { button.disabled = true; button.textContent = 'Analyzing…'; }
   const follow = await fetchAIFeedback(item.challenge.studentUtterance, answer, item.challenge.studentReaction || 'The student is waiting for the teacher response.');
   state.aiInteractionHistory.push({ eventId:item.eventId, scenario:item.challenge, teacherResponse:answer, result:follow, timestamp:new Date().toISOString() });
+  if(state.participantDbId && sb && follow && follow.feedback){
+    const {error:saveError}=await sb.from('feedback_ai_interactions').insert({
+      participant_id:state.participantDbId,event_id:item.eventId,
+      turn_number:state.aiInteractionHistory.length,
+      student_utterance:item.challenge.studentUtterance||null,
+      teacher_response:answer,ai_feedback:follow.feedback,
+      personalized_scenario:follow.nextScenario||null
+    });
+    if(saveError)console.error('AI interaction sync failed:',saveError.message);
+  }
   if (box) {
     if (!follow || !follow.feedback) {
       box.insertAdjacentHTML('beforeend', '<div class="ai-feedback-box"><div class="ai-text">AI feedback is temporarily unavailable. Please check the connection and try again later.</div></div>');
@@ -576,15 +586,14 @@ async function submitAIChallenge(challengeId) {
 // ═══════════════════════════════════════════════════════════════════
 // CLOUD SYNC
 // ═══════════════════════════════════════════════════════════════════
-function pushDecision(eventId, stage, fbType, isFollowup){
-  if (!sb) return;
-  sb.from('responses').insert([{
-    participant_id: state.participantId,
-    event_id: eventId,
-    stage: stage,
-    feedback_type: fbType,
-    is_followup: isFollowup
-  }]).then(()=>{}, err => console.warn('Sync failed', err));
+async function pushDecision(eventId, stage, fbType, isFollowup){
+  if(!sb||!state.participantDbId)return;
+  const ev=EVENTS.find(e=>e.id===eventId.replace('-followup',''));
+  const {error}=await sb.from('feedback_responses').insert({
+    participant_id:state.participantDbId,event_id:eventId,stage,
+    feedback_type:fbType,teacher_decision:ev?.options?.[fbType]||null,is_followup:!!isFollowup
+  });
+  if(error)console.error('Response sync failed:',error.message);
 }
 
 function render(){
@@ -655,15 +664,22 @@ function viewIntro(){
     </div>
   `;
 }
-function startSimulation(){
+async function startSimulation(){
   const err = $('intro-err'); const pid = $('f-pid').value.trim();
   if (!pid){ err.textContent='Please enter a participant ID.'; err.style.display='block'; return; }
-  state.participantId = pid; state.eventIndex = 0; state.decisions = [];
-  state.shuffleMap = {}; state.currentEvent = EVENTS[0]; state.phase='speaking';
-  state.selectedOption=null; state.currentReaction=null;
-  state.followUpSelected=null; state.followUpReaction=null;
-  state.aiFeedbackCache = {}; state.aiChallengeMap = {}; state.aiInteractionHistory = []; state.aiChallengeCounter = 0;
-  go('classroom');
+  if(!sb){err.textContent='Database connection is unavailable. Please try again later.';err.style.display='block';return;}
+  const btn=document.querySelector('#app button.btn-primary');if(btn){btn.disabled=true;btn.textContent='Starting…';}
+  try{
+    const code = pid + '-' + Date.now().toString(36);
+    const {data,error}=await sb.from('feedback_participants').insert({participant_code:code,display_name:pid,session_status:'active'}).select('id').single();
+    if(error) throw error;
+    state.participantDbId=data.id;
+    state.participantId=pid;state.eventIndex=0;state.decisions=[];
+    state.shuffleMap={};state.currentEvent=EVENTS[0];state.phase='speaking';
+    state.selectedOption=null;state.currentReaction=null;state.followUpSelected=null;state.followUpReaction=null;
+    state.aiFeedbackCache={};state.aiChallengeMap={};state.aiInteractionHistory=[];state.aiChallengeCounter=0;
+    go('classroom');
+  }catch(e){if(err){err.textContent='Could not create session: '+e.message;err.style.display='block';}if(btn){btn.disabled=false;btn.textContent='Begin the Lesson';}}
 }
 
 function viewClassroom(){
@@ -911,7 +927,7 @@ function downloadCSV(){
 }
 function startNew(){
   if(!confirm('Start a new lesson session?')) return;
-  state.participantId=''; state.decisions=[]; state.eventIndex=0;
+  state.participantId=''; state.participantDbId=null; state.decisions=[]; state.eventIndex=0;
   state.shuffleMap={}; state.currentEvent=null;
   state.aiFeedbackCache={};
   go('home');
@@ -929,7 +945,7 @@ function viewResearcher(){
     <div class="row"><button class="btn btn-primary" onclick="loadResearcherData()">↻ Refresh</button><button class="btn btn-violet" onclick="exportAllCSV()">Export CSV</button><button class="btn btn-ghost" onclick="exportAllJSON()">Export JSON</button></div><div class="tiny muted" style="margin-top:8px">${esc(state.researcherStatus||'')}</div></div>
     <div class="glass" id="researcher-content"><h3>Loading…</h3></div>`;
 }
-async function researcherLogin(){
+async async function researcherLogin(){
   const e=$('r-err'),email=$('f-remail')?.value?.trim(),password=$('f-rpassword')?.value;
   if(!sb){if(e){e.textContent='Supabase connection unavailable.';e.style.display='block';}return;}
   if(!email||!password){if(e){e.textContent='Enter your email and password.';e.style.display='block';}return;}
@@ -943,7 +959,7 @@ async function researcherLogin(){
   state.researcherAuthed=true;state.adminRole=roleData.role;render();
 }
 async function researcherLogout(){if(sb)await sb.auth.signOut();state.researcherAuthed=false;state.adminRole=null;state.allResponses=[];state.allParticipants=[];state.allAIInteractions=[];render();}
-async function loadResearcherData(){
+async async function loadResearcherData(){
   const content=$('researcher-content');if(!content||!sb)return;
   state.researcherStatus='Loading live data…';
   const [r,p,a]=await Promise.all([
