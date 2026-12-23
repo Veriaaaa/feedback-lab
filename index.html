@@ -968,7 +968,7 @@ function viewResearcher(){
       <button class="btn ${state.adminTab==='overview'?'btn-primary':'btn-ghost'}" onclick="setAdminTab('overview')">Overview</button>
       <button class="btn ${state.adminTab==='responses'?'btn-primary':'btn-ghost'}" onclick="setAdminTab('responses')">Responses & Decisions</button>
       <button class="btn ${state.adminTab==='ai'?'btn-primary':'btn-ghost'}" onclick="setAdminTab('ai')">AI Interactions</button>
-      <button class="btn ${state.adminTab==='users'?'btn-primary':'btn-ghost'}" onclick="setAdminTab('users')">Teachers & Users</button>
+      \${state.adminRole!=='teacher'?'<button class="btn '+(state.adminTab==='users'?'btn-primary':'btn-ghost')+'" onclick="setAdminTab(\'users\')">User Management</button>':''}
       ${state.adminRole==='super_admin'?'<button class="btn ${state.adminTab===\'system\'?\'btn-primary\':\'btn-ghost\'}" onclick="setAdminTab(\'system\')">System Backup & Recovery</button>':''}
     </div><div class="glass" id="researcher-content"><h3>Loading…</h3></div>`;
 }
