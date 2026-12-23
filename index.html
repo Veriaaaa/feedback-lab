@@ -477,7 +477,7 @@ let state = {
   selectedOption:null, currentReaction:null,
   followUpSelected:null, followUpReaction:null,
   shuffleMap:{}, researcherAuthed:false, adminUser:null, adminRole:null,
-  allResponses:[], allParticipants:[], allAIInteractions:[], adminUsers:[], adminTab:'overview', realtimeChannel:null, researcherStatus:'',
+  allResponses:[], allParticipants:[], allAIInteractions:[], adminUsers:[], adminTab:'overview', selectedParticipantId:null, realtimeChannel:null, researcherStatus:'',
   aiFeedbackCache:{}, aiChallengeMap:{}, aiInteractionHistory:[], aiChallengeCounter:0
 };
 const $ = id => document.getElementById(id);
@@ -1033,16 +1033,33 @@ async function loadResearcherData(){
     state.researcherStatus='Could not load dashboard data.';
   }
 }
-function setAdminTab(tab){state.adminTab=tab;renderResearcherAggregated();}
+function setAdminTab(tab){state.adminTab=tab;if(tab!=='responses')state.selectedParticipantId=null;renderResearcherAggregated();}
+function openParticipantDetails(id){state.selectedParticipantId=id;renderResearcherAggregated();window.scrollTo(0,0);}
+function showParticipantList(){state.selectedParticipantId=null;renderResearcherAggregated();window.scrollTo(0,0);}
 function renderResearcherAggregated(){
   const content=$('researcher-content');if(!content)return;
   const participants=state.allParticipants||[],responses=state.allResponses||[],ai=state.allAIInteractions||[];
   const pMap=new Map(participants.map(p=>[p.id,p]));
   if(state.adminTab==='responses'){
-    content.innerHTML='<h3>Participant decisions and answers ('+responses.length+')</h3>'+
-      (responses.length?'<div style="overflow:auto;max-height:70vh"><table><thead><tr><th>Participant</th><th>Activity</th><th>Stage</th><th>Feedback type</th><th>Teacher decision</th><th>Time</th></tr></thead><tbody>'+
-      responses.slice().reverse().map(r=>{const p=pMap.get(r.participant_id)||{};return '<tr><td>'+esc(p.display_name||p.participant_code||r.participant_id)+'</td><td>'+esc(r.event_id)+(r.is_followup?' · follow-up':'')+'</td><td>'+esc(r.stage)+'</td><td>'+esc(FB[r.feedback_type]?.name||r.feedback_type)+'</td><td style="min-width:260px;white-space:normal">'+esc(r.teacher_decision||'—')+'</td><td>'+new Date(r.created_at).toLocaleString()+'</td></tr>';}).join('')+
-      '</tbody></table></div>':'<p class="muted small">No responses recorded yet.</p>');
+    const selectedId=state.selectedParticipantId;
+    if(selectedId){
+      const p=pMap.get(selectedId)||{};
+      const personResponses=responses.filter(r=>r.participant_id===selectedId).slice().sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));
+      const personAI=ai.filter(x=>x.participant_id===selectedId).slice().sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));
+      content.innerHTML='<div class="between" style="margin-bottom:16px"><div><button class="btn btn-ghost" onclick="showParticipantList()">← All participants</button><h3 style="margin-top:12px">'+esc(p.display_name||p.participant_code||'Participant')+'</h3><p class="tiny muted">Code: '+esc(p.participant_code||'—')+' · Status: '+esc(p.session_status||'—')+'</p></div><span class="badge">Participant profile</span></div>'+
+        '<div class="grid grid3" style="margin-bottom:18px"><div class="stage-card"><div class="stat-num">'+personResponses.length+'</div><div class="small muted">Responses & decisions</div></div><div class="stage-card"><div class="stat-num">'+personAI.length+'</div><div class="small muted">AI interactions</div></div><div class="stage-card"><div class="small muted">Started</div><b>'+((p.started_at&&new Date(p.started_at).toLocaleString())||'—')+'</b></div></div>'+
+        '<h3>Response History</h3>'+
+        (personResponses.length?personResponses.map((r,i)=>'<div class="stage-card" style="margin:10px 0"><div class="between"><b>Response '+(i+1)+' · '+esc(r.event_id)+(r.is_followup?' · Follow-up':'')+'</b><span class="tiny muted">'+new Date(r.created_at).toLocaleString()+'</span></div><p class="small" style="margin-top:8px"><b>Stage:</b> '+esc(STAGES.find(s=>s.id===r.stage)?.title||r.stage||'—')+'</p><p class="small"><b>Feedback type:</b> '+esc(FB[r.feedback_type]?.name||r.feedback_type||'—')+'</p><p class="small" style="white-space:pre-wrap"><b>Teacher decision:</b> '+esc(r.teacher_decision||'—')+'</p></div>').join(''):'<p class="muted small">No responses recorded for this participant.</p>')+
+        '<h3 style="margin-top:22px">AI Interaction History</h3>'+
+        (personAI.length?personAI.map((x,i)=>'<div class="stage-card" style="margin:10px 0"><div class="between"><b>AI Interaction '+(i+1)+' · '+esc(x.event_id||'—')+' · Turn '+esc(x.turn_number||'—')+'</b><span class="tiny muted">'+new Date(x.created_at).toLocaleString()+'</span></div><p class="small" style="margin-top:8px"><b>Student:</b> '+esc(x.student_utterance||'—')+'</p><p class="small" style="margin-top:8px"><b>Teacher response:</b> '+esc(x.teacher_response||'—')+'</p><div class="ai-feedback-box"><div class="ai-label">AI reflection</div><div class="ai-text">'+esc(x.ai_feedback||'—')+'</div></div><details style="margin-top:10px"><summary class="small cyan">Personalized scenario</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;margin-top:8px">'+esc(JSON.stringify(x.personalized_scenario||{},null,2))+'</pre></details></div>').join(''):'<p class="muted small">No AI interactions have been saved for this participant yet.</p>');
+      return;
+    }
+    const participantCards=participants.length?participants.slice().sort((a,b)=>new Date(b.started_at||0)-new Date(a.started_at||0)).map(p=>{
+      const pr=responses.filter(r=>r.participant_id===p.id).length;
+      const pa=ai.filter(x=>x.participant_id===p.id).length;
+      return '<button class="stage-card participant-card" style="width:100%;text-align:left;color:var(--txt);cursor:pointer;margin:8px 0" onclick="openParticipantDetails(&quot;'+esc(p.id)+'&quot;)"><div class="between"><div><b>'+esc(p.display_name||p.participant_code||'Unnamed participant')+'</b><div class="tiny muted" style="margin-top:4px">Code: '+esc(p.participant_code||'—')+' · '+esc(p.session_status||'—')+'</div></div><span class="cyan">View details →</span></div><div class="row" style="margin-top:12px"><span class="badge">'+pr+' responses</span><span class="badge">'+pa+' AI interactions</span><span class="tiny muted">Started: '+((p.started_at&&new Date(p.started_at).toLocaleString())||'—')+'</span></div></button>';
+    }).join(''):'<p class="muted small">No participants recorded yet.</p>';
+    content.innerHTML='<div class="between"><div><h3>Participants ('+participants.length+')</h3><p class="small muted">Select a participant to view their complete response and AI interaction history.</p></div><span class="badge">'+responses.length+' total responses</span></div>'+participantCards;
     return;
   }
   if(state.adminTab==='ai'){
