@@ -1050,5 +1050,28 @@ function downloadFile(name,content,type){
 // Initial application render
 render();
 </script>
+<script>
+(function(){
+  function showProblem(message){
+    var app=document.getElementById('app');
+    if(!app)return;
+    app.innerHTML='<section style="max-width:760px;margin:32px auto;padding:24px;border:1px solid #fb7185;border-radius:14px;background:#1e293b;color:#f8fafc;font:14px/1.7 system-ui"><h2 style="color:#fda4af;margin:0 0 12px">Feedback Lab could not start</h2><p style="margin:0 0 12px">The page loaded, but its application script stopped. Diagnostic:</p><pre id="fb-diagnostic" style="white-space:pre-wrap;overflow-wrap:anywhere;color:#fde68a"></pre><p style="margin-top:14px">Please send this exact error to the developer. Then reload the page.</p><button onclick="location.reload()" style="padding:10px 16px;border-radius:8px;background:#22d3ee;color:#082f49;font-weight:700">Reload</button></section>';
+    var out=document.getElementById('fb-diagnostic');
+    if(out)out.textContent=String(message||'Unknown startup error').slice(0,1200);
+  }
+  window.addEventListener('error',function(e){
+    if(e&&e.message)showProblem(e.message+' ('+(e.filename||'')+':'+(e.lineno||0)+')');
+  });
+  window.addEventListener('unhandledrejection',function(e){
+    showProblem('Unhandled promise rejection: '+(e.reason&&e.reason.message?e.reason.message:String(e.reason)));
+  });
+  window.addEventListener('DOMContentLoaded',function(){
+    setTimeout(function(){
+      var app=document.getElementById('app');
+      if(app&&!app.innerHTML.trim())showProblem('Startup script did not render the application. Check whether JavaScript is blocked or failed to load.');
+    },1200);
+  });
+})();
+</script>
 </body>
 </html>
