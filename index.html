@@ -1027,8 +1027,9 @@ async function loadResearcherData(){
       state.adminUsers=users.users||[];
     }
     state.researcherStatus=`${state.allParticipants.length} participants · ${state.allResponses.length} decisions · ${state.allAIInteractions.length} AI interactions${state.adminRole==='teacher'?'':' · '+state.adminUsers.length+' accounts'}`;
-    renderResearcherAggregated();
-    if(!state.refreshTimer)state.refreshTimer=setInterval(()=>{if(state.view==='researcher'&&state.researcherAuthed)loadResearcherData();},12000);
+    const protectedInputFocused=['reset-confirmation','restore-backup-file'].includes(document.activeElement?.id);
+    if(!protectedInputFocused)renderResearcherAggregated();
+    if(!state.refreshTimer)state.refreshTimer=setInterval(()=>{const activeId=document.activeElement?.id;if(state.view==='researcher'&&state.researcherAuthed&&!['reset-confirmation','restore-backup-file'].includes(activeId))loadResearcherData();},12000);
   }catch(error){
     content.innerHTML='<div class="alert-rose">'+esc(error.message||'Could not load dashboard data.')+'</div>';
     state.researcherStatus='Could not load dashboard data.';
