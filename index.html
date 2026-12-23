@@ -953,7 +953,7 @@ function viewResearcher(){
     <div class="row"><button class="btn btn-primary" onclick="loadResearcherData()">↻ Refresh</button><button class="btn btn-violet" onclick="exportAllCSV()">Export CSV</button><button class="btn btn-ghost" onclick="exportAllJSON()">Export JSON</button></div><div class="tiny muted" style="margin-top:8px">${esc(state.researcherStatus||'')}</div></div>
     <div class="glass" id="researcher-content"><h3>Loading…</h3></div>`;
 }
-async async function researcherLogin(){
+async function researcherLogin(){
   const e=$('r-err'),email=$('f-remail')?.value?.trim(),password=$('f-rpassword')?.value;
   if(!sb){if(e){e.textContent='Supabase connection unavailable.';e.style.display='block';}return;}
   if(!email||!password){if(e){e.textContent='Enter your email and password.';e.style.display='block';}return;}
@@ -967,7 +967,7 @@ async async function researcherLogin(){
   state.researcherAuthed=true;state.adminRole=roleData.role;render();
 }
 async function researcherLogout(){if(sb)await sb.auth.signOut();state.researcherAuthed=false;state.adminRole=null;state.allResponses=[];state.allParticipants=[];state.allAIInteractions=[];render();}
-async async function loadResearcherData(){
+async function loadResearcherData(){
   const content=$('researcher-content');if(!content||!sb)return;
   state.researcherStatus='Loading live data…';
   const [r,p,a]=await Promise.all([
