@@ -948,10 +948,18 @@ function viewResearcher(){
       <label class="label">Email</label><input id="f-remail" type="email" autocomplete="username" placeholder="Administrator email">
       <label class="label" style="display:block;margin-top:12px">Password</label><input id="f-rpassword" type="password" autocomplete="current-password" placeholder="Password">
       <div id="r-err" class="alert-rose" style="display:none;margin-top:12px"></div>
-      <button class="btn btn-primary" style="width:100%;margin-top:16px" onclick="researcherLogin()">Sign in</button></div>`;
+      <button class="btn btn-primary" style="width:100%;margin-top:16px" onclick="researcherLogin()">Sign in</button>
+      <button class="btn btn-ghost" style="width:100%;margin-top:10px" onclick="sendAdminPasswordReset()">Forgot password? Send reset email</button></div>`;
   return `<div class="glass"><div class="row" style="justify-content:space-between"><div><h2>Administrator Dashboard</h2><p class="small muted">Live participants and teaching decisions.</p></div><button class="btn btn-ghost" onclick="researcherLogout()">Sign out</button></div>
     <div class="row"><button class="btn btn-primary" onclick="loadResearcherData()">↻ Refresh</button><button class="btn btn-violet" onclick="exportAllCSV()">Export CSV</button><button class="btn btn-ghost" onclick="exportAllJSON()">Export JSON</button></div><div class="tiny muted" style="margin-top:8px">${esc(state.researcherStatus||'')}</div></div>
     <div class="glass" id="researcher-content"><h3>Loading…</h3></div>`;
+}
+async function sendAdminPasswordReset(){
+  const e=$('r-err'),email=$('f-remail')?.value?.trim();
+  if(!sb){if(e){e.textContent='Supabase connection unavailable.';e.style.display='block';}return;}
+  if(!email){if(e){e.textContent='Enter your administrator email first.';e.style.display='block';}return;}
+  const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:'https://veriaaaa.github.io/feedback-lab/'});
+  if(e){e.style.display='block';e.textContent=error?error.message:'If this email belongs to an account, a password-reset link has been sent. Check your inbox and spam folder.';if(!error)e.className='alert-cyan';}
 }
 async function researcherLogin(){
   const e=$('r-err'),email=$('f-remail')?.value?.trim(),password=$('f-rpassword')?.value;
@@ -1045,6 +1053,24 @@ function downloadFile(name,content,type){
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a'); a.href=url; a.download=name; a.click();
   URL.revokeObjectURL(url);
+}
+
+// Handle Supabase password recovery links.
+if(sb){
+  sb.auth.onAuthStateChange(async (event, session)=>{
+    if(event==='PASSWORD_RECOVERY' && session){
+      const next=prompt('Enter a new password (at least 8 characters):');
+      if(!next)return;
+      if(next.length<8){alert('Password must be at least 8 characters. Please request the reset email again.');return;}
+      const confirmNext=prompt('Confirm your new password:');
+      if(next!==confirmNext){alert('Passwords do not match. Please request the reset email again.');return;}
+      const {error}=await sb.auth.updateUser({password:next});
+      if(error){alert('Could not update password: '+error.message);return;}
+      alert('Password updated. You can now sign in to the Administrator Dashboard.');
+      await sb.auth.signOut();
+      if(state.view==='researcher'){state.researcherAuthed=false;render();}
+    }
+  });
 }
 
 // Initial application render
