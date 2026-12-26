@@ -976,7 +976,7 @@ async function sendAdminPasswordReset(){
   const e=$('r-err'),email=$('f-remail')?.value?.trim();
   if(!sb){if(e){e.textContent='Supabase connection unavailable.';e.style.display='block';}return;}
   if(!email){if(e){e.textContent='Enter your administrator email first.';e.style.display='block';}return;}
-  const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:'https://veriaaaa.github.io/feedback-lab/'});
+  const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:'https://nedamo88.github.io/feedback-lab/'});
   if(e){e.style.display='block';e.textContent=error?error.message:'If this email belongs to an account, a password-reset link has been sent. Check your inbox and spam folder.';if(!error)e.className='alert-cyan';}
 }
 async function researcherLogin(){
@@ -1141,7 +1141,7 @@ async function deleteAdminUser(userId){
     alert('User account deleted.');
   }catch(e){alert('Could not delete user: '+e.message);}
 }
-async function sendUserReset(email){const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:'https://veriaaaa.github.io/feedback-lab/'});alert(error?error.message:'Password reset email sent if the account exists.');}
+async function sendUserReset(email){const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:'https://nedamo88.github.io/feedback-lab/'});alert(error?error.message:'Password reset email sent if the account exists.');}
 
 async function downloadSystemBackup(){
   const status=$('backup-status');if(status)status.textContent='Preparing backup…';
